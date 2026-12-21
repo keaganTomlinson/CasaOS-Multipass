@@ -21,7 +21,7 @@ import (
 
 const (
 	apiPath     = "/v2/multipass"
-	versionText = "0.1.0"
+	versionText = "0.2.0"
 )
 
 func main() {

@@ -73,7 +73,7 @@ func New() *Client {
 
 func runCommand(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "PATH="+withSnapPath(os.Getenv("PATH")))
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "PATH="+withSnapPath(os.Getenv("PATH")))
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

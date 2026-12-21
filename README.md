@@ -6,10 +6,12 @@ This is the easy path. The `virt` module remains the full libvirt machines, with
 
 ## What it does
 
-The service listens on a random loopback port and registers `/v2/multipass` with CasaOS-Gateway. It answers even when the Multipass snap is not installed yet, and says so.
+The service listens on a random loopback port and registers `/v2/multipass` with CasaOS-Gateway. It answers even when the Multipass snap is not installed yet, and says so. The dashboard draws the card from `GET /v2/multipass/card`. The page at `/v2/multipass/` is served by this module.
 
 | Path | |
 |---|---|
+| `GET /v2/multipass/` | the page, without a token |
+| `GET /v2/multipass/card` | the card the dashboard draws |
 | `GET /v2/multipass/status` | KVM, whether the snap is installed, and the install and launch jobs |
 | `POST /v2/multipass/install` | install `snapd` if it is missing, then `snap install multipass` |
 | `GET /v2/multipass/images` | `multipass find` |
@@ -23,7 +25,7 @@ The service listens on a random loopback port and registers `/v2/multipass` with
 
 Commands are argv, never a shell. Instance names follow Multipass's own rule. An image has to be one `multipass find` offers. Guests are reached at their IP address. There is no console in the browser.
 
-`module.json` asks apt for `snapd` only. Multipass itself is a snap, which the module installer cannot name as an apt package, so the dashboard's Install button calls `POST /install` once the module is running.
+`module.json` asks apt for `snapd` only. Multipass itself is a snap from the Snap Store, which the catalogue does not pin or review. The module page's Install button calls `POST /install` once the module is running. If `snapd` is missing then, the install runs `apt-get` non-interactively.
 
 ## Install on a box
 
@@ -41,7 +43,7 @@ systemctl enable --now casaos-multipass
 
 The service registers its route when `/var/run/casaos/management.url` is present. Without that file it still listens, and its address is written to `/var/run/casaos/multipass.url`.
 
-The dashboard shows the Multipass card when `GET /v2/multipass/status` answers. Installing the module itself stays on the Modules window.
+The dashboard shows the Multipass card when `GET /v2/multipass/card` answers. Installing the module itself stays on the Modules window.
 
 ## Build and test
 

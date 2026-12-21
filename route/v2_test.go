@@ -9,6 +9,29 @@ import (
 	"github.com/keaganTomlinson/CasaOS-Multipass/pkg/multipass"
 )
 
+func TestThePageIsServedWithoutAToken(t *testing.T) {
+	e := New(Options{Client: multipass.New(), RuntimePath: t.TempDir()})
+	req := httptest.NewRequest(http.MethodGet, APIPath+"/", nil)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "localStorage.getItem('access_token')") {
+		t.Fatalf("page = %d", rec.Code)
+	}
+	if rec.Header().Get("Content-Security-Policy") == "" {
+		t.Fatal("page has no content security policy")
+	}
+}
+
+func TestTheCardIsTheObjectItself(t *testing.T) {
+	client := multipass.New()
+	client.UseStateDir(t.TempDir())
+	e := New(Options{Client: client, SkipAuth: true})
+	rec := call(t, e, http.MethodGet, APIPath+"/card", "")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"success"`) || !strings.Contains(rec.Body.String(), `"schema":1`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestStatusWithoutATokenIsRefused(t *testing.T) {
 	e := New(Options{Client: multipass.New(), RuntimePath: t.TempDir()})
 	req := httptest.NewRequest(http.MethodGet, APIPath+"/status", nil)

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multipass</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7; --card: #fff; --text: #1d1f23; --muted: #5f6570; --line: #dfe2e7;
+  --accent: #2563eb; --accent-text: #fff; --bad: #b42318;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181c; --card: #22252b; --text: #eceef1; --muted: #a2a8b3; --line: #353943;
+    --accent: #5b8cff; --accent-text: #0b1020; --bad: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+p { margin: 0 0 1rem; color: var(--muted); }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; margin-top: 1rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .55rem .35rem; border-top: 1px solid var(--line); vertical-align: middle; }
+th { color: var(--muted); font-weight: 600; border-top: 0; }
+button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: .4rem .8rem; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .6; cursor: default; }
+form { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .6rem; }
+label { display: flex; flex-direction: column; gap: .2rem; font-size: 14px; color: var(--muted); }
+input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+#status { min-height: 1.5rem; margin-top: 1rem; }
+#status.bad { color: var(--bad); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Multipass</h1>
+  <p>Ubuntu virtual machines on this box. A guest is reached at its IP address.</p>
+
+  <section id="signin" hidden>
+    <h2>Sign in first</h2>
+    <p>This page uses your sign-in to the dashboard. Open the dashboard, sign in, then come back to this page.</p>
+  </section>
+
+  <section id="setup" hidden>
+    <h2 id="setup-title">Multipass is not installed.</h2>
+    <p id="setup-hint">Install the Multipass snap to create Ubuntu virtual machines.</p>
+    <p id="setup-log"></p>
+    <button id="install" class="primary" type="button">Install Multipass</button>
+  </section>
+
+  <section id="launch" hidden>
+    <h2>New instance</h2>
+    <form id="form">
+      <label>Name <input id="name" maxlength="63" autocomplete="off"></label>
+      <label>Image <select id="image"></select></label>
+      <label>CPUs <input id="cpus" type="number" min="1" max="32" value="1"></label>
+      <label>Memory <input id="memory" value="1G"></label>
+      <label>Disk <input id="disk" value="5G"></label>
+      <button class="primary" type="submit">Launch</button>
+    </form>
+  </section>
+
+  <section id="instances" hidden>
+    <h2>Instances</h2>
+    <p id="empty">No Multipass instances yet. Launch an Ubuntu image.</p>
+    <table id="table" hidden>
+      <thead><tr><th>Name</th><th>State</th><th>IPv4</th><th>Release</th><th></th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </section>
+
+  <p id="status"></p>
+</main>
+<script>
+'use strict';
+const API = '/v2/multipass';
+const NAME = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const $ = id => document.getElementById(id);
+let timer = null;
+
+class SignedOut extends Error {}
+
+function say(text, bad) {
+  $('status').textContent = text;
+  $('status').className = bad ? 'bad' : '';
+}
+
+function signedOut() {
+  $('signin').hidden = false;
+  $('setup').hidden = true;
+  $('launch').hidden = true;
+  $('instances').hidden = true;
+  say('');
+}
+
+async function call(method, path, body) {
+  let token = null;
+  try { token = localStorage.getItem('access_token'); } catch (e) { /* storage off */ }
+  if (!token) throw new SignedOut();
+  const headers = { Authorization: token };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  if (response.status === 401) throw new SignedOut();
+  let payload = null;
+  try { payload = await response.json(); } catch (e) { /* no JSON */ }
+  if (!response.ok) {
+    const error = new Error(payload && typeof payload.message === 'string' ? payload.message : 'The box answered ' + response.status + '.');
+    error.status = response.status;
+    throw error;
+  }
+  return payload && payload.data !== undefined ? payload.data : payload;
+}
+
+function failed(error) {
+  if (error instanceof SignedOut) return signedOut();
+  say(error.message, true);
+}
+
+function button(label, className, onClick) {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.textContent = label;
+  if (className) item.className = className;
+  item.addEventListener('click', onClick);
+  return item;
+}
+
+function renderInstances(instances) {
+  const list = $('list');
+  list.replaceChildren();
+  for (const item of instances) {
+    const row = document.createElement('tr');
+    for (const value of [item.name, item.state, (item.ipv4 || []).join(', ') || '—', item.release || '']) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    const actions = document.createElement('td');
+    actions.className = 'actions';
+    if (item.state !== 'Running') actions.append(button('Start', '', () => act(item.name, 'start')));
+    if (item.state === 'Running') actions.append(button('Stop', '', () => act(item.name, 'stop')));
+    actions.append(button('Restart', '', () => act(item.name, 'restart')));
+    actions.append(button('Delete', 'danger', () => remove(item.name)));
+    row.append(actions);
+    list.append(row);
+  }
+  $('empty').hidden = instances.length > 0;
+  $('table').hidden = instances.length === 0;
+}
+
+function fillImages(images) {
+  const select = $('image');
+  const current = select.value;
+  select.replaceChildren();
+  for (const image of images) {
+    const option = document.createElement('option');
+    option.value = image.name;
+    option.textContent = image.description || image.name;
+    select.append(option);
+  }
+  if ([...select.options].some(option => option.value === current)) select.value = current;
+  else if ([...select.options].some(option => option.value === 'lts')) select.value = 'lts';
+}
+
+async function refresh() {
+  try {
+    const status = await call('GET', '/status') || {};
+    $('signin').hidden = true;
+    if (!status.ready) {
+      $('setup').hidden = false;
+      $('launch').hidden = true;
+      $('instances').hidden = true;
+      if (status.reason === 'kvm') {
+        $('setup-title').textContent = 'This machine has no KVM.';
+        $('setup-hint').textContent = 'Multipass needs a Linux host with /dev/kvm.';
+        $('install').hidden = true;
+      } else if (status.reason === 'linux' || status.supported === false) {
+        $('setup-title').textContent = 'Multipass runs on Linux.';
+        $('setup-hint').textContent = 'Multipass needs a Linux host with /dev/kvm.';
+        $('install').hidden = true;
+      } else {
+        $('setup-title').textContent = 'Multipass is not installed.';
+        $('setup-hint').textContent = 'Install the Multipass snap from the Snap Store to create Ubuntu virtual machines.';
+        $('install').hidden = status.install && status.install.state === 'running';
+      }
+      $('setup-log').textContent = status.install && status.install.log ? status.install.log : '';
+      say(status.install && status.install.state === 'running' ? 'Installing Multipass…' : '');
+      return;
+    }
+    $('setup').hidden = true;
+    $('launch').hidden = false;
+    $('instances').hidden = false;
+    const [images, instances] = await Promise.all([call('GET', '/images'), call('GET', '/instances')]);
+    fillImages(images && Array.isArray(images.images) ? images.images : []);
+    renderInstances(instances && Array.isArray(instances.instances) ? instances.instances : []);
+    if (status.launch && status.launch.state === 'running') say('Launching ' + status.launch.name + '…');
+    else say(status.version ? 'Multipass ' + status.version : '');
+  } catch (error) {
+    failed(error);
+  }
+}
+
+async function act(name, action) {
+  say('');
+  try {
+    await call('POST', '/instances/' + encodeURIComponent(name) + '/' + action);
+    await refresh();
+  } catch (error) {
+    failed(error);
+  }
+}
+
+async function remove(name) {
+  if (!confirm('Delete ' + name + '? The disk is removed.')) return;
+  say('');
+  try {
+    await call('DELETE', '/instances/' + encodeURIComponent(name));
+    await refresh();
+  } catch (error) {
+    failed(error);
+  }
+}
+
+$('install').addEventListener('click', async () => {
+  $('install').disabled = true;
+  say('Installing Multipass…');
+  try {
+    await call('POST', '/install');
+    await refresh();
+  } catch (error) {
+    failed(error);
+  } finally {
+    $('install').disabled = false;
+  }
+});
+
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const name = $('name').value.trim();
+  if (!NAME.test(name)) return say('Use a name that starts with a letter, then letters, digits or hyphens.', true);
+  say('Launching ' + name + '…');
+  try {
+    await call('POST', '/instances', {
+      name,
+      image: $('image').value,
+      cpus: Number($('cpus').value) || 1,
+      memory: $('memory').value,
+      disk: $('disk').value,
+    });
+    $('form').reset();
+    $('cpus').value = '1';
+    $('memory').value = '1G';
+    $('disk').value = '5G';
+    await refresh();
+  } catch (error) {
+    failed(error);
+  }
+});
+
+refresh();
+timer = setInterval(refresh, 4000);
+</script>
+</body>
+</html>

@@ -4,16 +4,27 @@ package route
 import (
 	"crypto/ecdsa"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/ReCasaOS/CasaOS-Common/external"
 	"github.com/ReCasaOS/CasaOS-Common/utils/jwt"
 	"github.com/keaganTomlinson/CasaOS-Multipass/pkg/multipass"
+	"github.com/keaganTomlinson/CasaOS-Multipass/web"
 	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	echo_middleware "github.com/labstack/echo/v4/middleware"
 )
+
+// The page holds no data. It reads the dashboard token and calls this box only.
+var pageHeaders = map[string]string{
+	"Content-Type":            "text/html; charset=utf-8",
+	"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+	"X-Content-Type-Options":  "nosniff",
+	"Referrer-Policy":         "no-referrer",
+	"Cache-Control":           "no-cache",
+}
 
 const APIPath = "/v2/multipass"
 
@@ -30,7 +41,7 @@ type answer struct {
 	Data    any    `json:"data,omitempty"`
 }
 
-func New(opt Options) *echo.Echo {
+func New(opt Options) http.Handler {
 	if opt.Client == nil {
 		opt.Client = multipass.Default
 	}
@@ -67,6 +78,7 @@ func New(opt Options) *echo.Echo {
 
 	h := &handlers{client: opt.Client}
 	g := e.Group(APIPath)
+	g.GET("/card", h.card)
 	g.GET("/status", h.status)
 	g.POST("/install", h.install)
 	g.GET("/images", h.images)
@@ -77,7 +89,37 @@ func New(opt Options) *echo.Echo {
 	g.POST("/maintenance/prepare", h.prepare)
 	g.GET("/maintenance/status", h.maintenanceStatus)
 	g.POST("/maintenance/resume", h.resume)
-	return e
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			switch r.URL.Path {
+			case APIPath:
+				http.Redirect(w, r, APIPath+"/", http.StatusMovedPermanently)
+				return
+			case APIPath + "/":
+				for key, value := range pageHeaders {
+					w.Header().Set(key, value)
+				}
+				if r.Method == http.MethodGet {
+					_, _ = io.WriteString(w, web.Page)
+				}
+				return
+			}
+		}
+		e.ServeHTTP(w, r)
+	})
+}
+
+func (h *handlers) card(c echo.Context) error {
+	status := h.client.Status(c.Request().Context())
+	var instances []multipass.Instance
+	if status.Ready {
+		list, err := h.client.List(c.Request().Context())
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, answer{Success: http.StatusInternalServerError, Message: err.Error()})
+		}
+		instances = list
+	}
+	return c.JSON(http.StatusOK, buildCard(status, instances))
 }
 
 type handlers struct {

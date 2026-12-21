@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "multipass",
   "title": "Multipass",
-  "description": "Create Ubuntu virtual machines with Multipass.",
+  "description": "Create Ubuntu virtual machines with Multipass. The module installs snapd. The Multipass snap is then downloaded from the Snap Store, which the catalogue does not pin or review.",
   "component": "CasaOS-Multipass",
   "unit": "casaos-multipass.service",
   "gateway_route": "/v2/multipass",
