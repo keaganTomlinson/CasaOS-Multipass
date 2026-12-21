@@ -1,0 +1,13 @@
+[Unit]
+After=casaos-gateway.service
+Description=CasaOS Multipass Service
+
+[Service]
+ExecStartPre=/usr/bin/casaos-multipass -v
+ExecStart=/usr/bin/casaos-multipass
+PIDFile=/var/run/casaos/multipass.pid
+Restart=always
+Type=notify
+
+[Install]
+WantedBy=multi-user.target

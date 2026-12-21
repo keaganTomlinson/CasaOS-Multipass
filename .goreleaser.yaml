@@ -1,0 +1,47 @@
+version: 2
+project_name: casaos-multipass
+builds:
+  - id: casaos-multipass
+    binary: build/sysroot/usr/bin/casaos-multipass
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s
+      - -w
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+archives:
+  - name_template: >-
+      {{ .Os }}-{{ .Arch }}-{{ .ProjectName }}-v{{ .Version }}
+    id: casaos-multipass
+    ids:
+      - casaos-multipass
+    files:
+      - src: build/**/*
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: module.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+checksum:
+  name_template: "checksums.txt"
+snapshot:
+  version_template: "{{ incpatch .Version }}"
+changelog:
+  sort: asc
+release:
+  draft: false
+  prerelease: auto
+  mode: replace
+  name_template: "v{{ .Version }}"

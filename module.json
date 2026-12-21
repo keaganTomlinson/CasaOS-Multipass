@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "multipass",
+  "title": "Multipass",
+  "description": "Create Ubuntu virtual machines with Multipass.",
+  "component": "CasaOS-Multipass",
+  "unit": "casaos-multipass.service",
+  "gateway_route": "/v2/multipass",
+  "packages": {
+    "common": ["snapd"]
+  },
+  "min_recasaos": "0.5.23",
+  "os": ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"],
+  "os_upgrade": {
+    "stop_units": ["casaos-multipass.service"],
+    "stop_timeout_seconds": 180,
+    "maintenance": {
+      "prepare": "/v2/multipass/maintenance/prepare",
+      "status": "/v2/multipass/maintenance/status",
+      "resume": "/v2/multipass/maintenance/resume"
+    }
+  }
+}
