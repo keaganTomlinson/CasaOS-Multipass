@@ -43,7 +43,6 @@ func main() {
 	if err := os.WriteFile(filepath.Join(*runtimePath, "multipass.url"), []byte("http://"+listener.Addr().String()), 0o644); err != nil {
 		log.Fatal(err)
 	}
-	register(*runtimePath, listener.Addr().String())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -57,28 +56,62 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
+	// ready once listening: the gateway may come later, and `casaos module install` waits for
+	// the route by itself
 	if _, err := daemon.SdNotify(false, daemon.SdNotifyReady); err != nil {
 		log.Printf("systemd was not told the service is ready: %v", err)
 	}
+	go func() {
+		err := register(ctx, registerRoute(*runtimePath, listener.Addr().String()), sleep, func(err error, attempt int) {
+			log.Printf("the route could not be registered with the gateway, trying again (attempt %d): %v", attempt, err)
+		})
+		if err == nil {
+			log.Printf("multipass module is registered with the gateway at %s", listener.Addr())
+		}
+	}()
 	log.Printf("multipass module listening on %s", listener.Addr())
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }
 
-// register tells the gateway where this service is. Without a gateway (a hand
-// start on a machine that is not a CasaOS box) the process still listens.
-func register(runtimePath, address string) {
-	management := filepath.Join(runtimePath, "management.url")
-	if _, err := os.Stat(management); err != nil {
-		log.Printf("gateway management address is not there; %s was not registered", apiPath)
-		return
+// registerRoute asks the gateway to send /v2/multipass to address. Finding the
+// gateway is part of it: at boot it may not have written its address yet.
+func registerRoute(runtimePath, address string) func() error {
+	return func() error {
+		gateway, err := external.NewManagementService(runtimePath)
+		if err != nil {
+			return err
+		}
+		return gateway.CreateRoute(&model.Route{Path: apiPath, Target: "http://" + address})
 	}
-	gateway, err := external.NewManagementService(runtimePath)
-	if err != nil {
-		log.Fatalf("gateway: %v", err)
+}
+
+// register calls try until it succeeds, waiting 1, 2, 4, 8 then 10 seconds between tries,
+// for as long as ctx lasts: a gateway that is late is waited for, and the service never
+// exits for it. wait returns false when ctx ended during the wait.
+func register(ctx context.Context, try func() error, wait func(context.Context, time.Duration) bool, failed func(error, int)) error {
+	delay := time.Second
+	for attempt := 1; ; attempt++ {
+		err := try()
+		if err == nil {
+			return nil
+		}
+		failed(err, attempt)
+		if !wait(ctx, delay) {
+			return ctx.Err()
+		}
+		delay = min(2*delay, 10*time.Second)
 	}
-	if err := gateway.CreateRoute(&model.Route{Path: apiPath, Target: "http://" + address}); err != nil {
-		log.Fatalf("register %s: %v", apiPath, err)
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }

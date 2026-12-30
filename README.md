@@ -41,7 +41,7 @@ systemctl daemon-reload
 systemctl enable --now casaos-multipass
 ```
 
-The service registers its route when `/var/run/casaos/management.url` is present. Without that file it still listens, and its address is written to `/var/run/casaos/multipass.url`.
+The service listens first, then registers `/v2/multipass` with the gateway, retrying until the gateway answers. A missing `/var/run/casaos/management.url` is waited for, not treated as a reason to skip registration. Its address is written to `/var/run/casaos/multipass.url`.
 
 The dashboard shows the Multipass card when `GET /v2/multipass/card` answers. Installing the module itself stays on the Modules window.
 
