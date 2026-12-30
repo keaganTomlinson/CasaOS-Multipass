@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // LaunchRequest is what the dashboard sends to create an instance.
@@ -17,11 +18,7 @@ type LaunchRequest struct {
 }
 
 func (c *Client) List(ctx context.Context) ([]Instance, error) {
-	raw, err := c.call(ctx, defaultTimeout, "list", "--format", "json")
-	if err != nil {
-		return nil, err
-	}
-	list, err := parseList(raw)
+	list, err := c.listInstances(ctx, defaultTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -34,6 +31,14 @@ func (c *Client) List(ctx context.Context) ([]Instance, error) {
 		return list, nil
 	}
 	return mergeInfo(list, info), nil
+}
+
+func (c *Client) listInstances(ctx context.Context, timeout time.Duration) ([]Instance, error) {
+	raw, err := c.call(ctx, timeout, "list", "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	return parseList(raw)
 }
 
 func (c *Client) Images(ctx context.Context) ([]Image, error) {

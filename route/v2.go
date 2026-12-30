@@ -110,15 +110,7 @@ func New(opt Options) http.Handler {
 }
 
 func (h *handlers) card(c echo.Context) error {
-	status := h.client.Status(c.Request().Context())
-	var instances []multipass.Instance
-	if status.Ready {
-		list, err := h.client.List(c.Request().Context())
-		if err != nil {
-			return c.JSON(http.StatusInternalServerError, answer{Success: http.StatusInternalServerError, Message: err.Error()})
-		}
-		instances = list
-	}
+	status, instances := h.client.Card(c.Request().Context())
 	return c.JSON(http.StatusOK, buildCard(status, instances))
 }
 

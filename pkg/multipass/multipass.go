@@ -52,6 +52,12 @@ type Client struct {
 	launch         Job
 	upgrade        string
 	stateDirectory string
+
+	cardMu        sync.Mutex
+	cardAt        time.Time
+	cardStatus    Status
+	cardInstances []Instance
+	cardCached    bool
 }
 
 // Default is the client the API uses.
